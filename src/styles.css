@@ -155,3 +155,23 @@ input:focus,select:focus{border-color:var(--green);outline:0}
   .main{padding:0;max-width:none}.card{box-shadow:none;break-inside:avoid}
   .grid-cards{grid-template-columns:1fr 1fr}
 }
+
+/* ---------- v2: مؤشرات منفصلة ---------- */
+.hero-cur{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.2);color:#fff;font-weight:600}
+.hero-cur .num{color:#fff}
+.debt-card{align-items:flex-start;text-align:start;gap:4px;cursor:pointer;width:100%}
+.debt-card.us{border-top:4px solid var(--green)}.debt-card.we{border-top:4px solid var(--red)}
+.unit-list{display:flex;gap:10px;flex-wrap:wrap;font-size:13.5px;color:var(--muted)}
+.eq{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0}
+.eq>div{display:flex;flex-direction:column;background:#faf9f4;border:1px solid var(--line);border-radius:12px;padding:8px 12px;min-width:90px}
+.eq>b{color:var(--muted);font-size:18px}.eq .res{background:#eef6f1;border-color:#cfe5d8}.eq .res .num{font-size:18px;font-weight:800}
+.eq.line2{border-top:1px dashed var(--line)}
+.info{background:#f3f1e8;border-radius:12px;padding:9px 12px;font-size:14px}
+.type-chips{display:flex;gap:7px;overflow-x:auto;padding:4px 0 10px;margin-bottom:4px;scrollbar-width:none}.type-chips .chip{white-space:nowrap;flex:none}
+.amount-wrap{position:relative}.amount-cur{position:absolute;inset-inline-start:14px;top:50%;transform:translateY(-50%);color:var(--muted);font-weight:700}
+.big-in{font-size:22px;font-weight:700;min-height:54px}
+.center{text-align:center}
+.filters{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 14px}.filters summary{cursor:pointer;font-weight:600}.filters .form{margin-top:10px}
+.table-wrap{overflow-x:auto;margin:8px 0}
+.tbl{width:100%;border-collapse:collapse;font-size:14px;min-width:460px}.tbl th{text-align:start;color:var(--muted);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
+.tbl td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}.tbl tbody tr{cursor:pointer}.tbl tbody tr:hover{background:#faf9f4}

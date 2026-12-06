@@ -1,8 +1,9 @@
 import { useEffect } from 'react'
+import { useStore } from '../lib/store'
 
 export const PALETTE = ['#1f8a5b', '#c8433f', '#b8892b', '#3a6ea5', '#7b5ea7', '#d9822b', '#2a9d8f', '#8d99ae', '#e07a8a', '#5c7a29']
 const SYM = { TRY: '₺', USD: '$', EUR: '€' }
-export const fmtNum = (n, d = 2) => new Intl.NumberFormat('en-US', { maximumFractionDigits: d }).format(Math.round((Number(n) || 0) * 100) / 100)
+export const fmtNum = (n, d = 2) => new Intl.NumberFormat('en-US', { maximumFractionDigits: d }).format(Number(n) || 0)
 
 export function Money({ v, cur = 'TRY', plus = false, tone = '', className = '' }) {
   const n = Number(v) || 0
@@ -91,5 +92,35 @@ export function Line({ values, labels, color = '#1f8a5b' }) {
       </svg>
       <div className="line-labels"><span>{labels[0]}</span><span>{labels.at(-1)}</span></div>
     </div>
+  )
+}
+
+// مبلغ بوحدته: ليرة/دولار/يورو أو غرامات ذهب
+export function Amt({ v, unit = 'TRY', karat, ...rest }) {
+  if (unit === 'GOLD') return <span className={`num ${rest.tone || ''} ${rest.className || ''}`} dir="ltr">{fmtNum(v, 3)} g{karat ? ` · ${karat}K` : ''}</span>
+  return <Money v={v} cur={unit} {...rest} />
+}
+
+// اختيار من قام بالعملية (عمر / بتول / …)
+export function PersonSelect({ value, onChange, allowNone = false, label = 'من قام بالعملية' }) {
+  const s = useStore()
+  return (
+    <Field label={label}>
+      <select value={value} onChange={e => onChange(e.target.value)}>
+        {allowNone && <option value="">غير محدد / مشترك</option>}
+        {s.activePeople.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
+    </Field>
+  )
+}
+
+// حقل سعر التحويل المعتمد: يُعبَّأ بآخر سعر محدّد ويبقى ظاهراً ومعدّلاً
+export function PriceField({ code, value, onChange, label }) {
+  const s = useStore()
+  const cur = s.rates[code]
+  return (
+    <Field label={label} hint={cur ? `آخر سعر محدّد في الإعدادات: ${cur}` : 'لم يُحدَّد سعر في الإعدادات — أدخل السعر المعتمد'}>
+      <input inputMode="decimal" value={value} onChange={e => onChange(e.target.value)} placeholder={cur ? String(cur) : 'السعر'} />
+    </Field>
   )
 }

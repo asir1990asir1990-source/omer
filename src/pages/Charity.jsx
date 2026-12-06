@@ -43,12 +43,12 @@ function PlanForm({ plan, onClose }) {
 export default function Charity() {
   const s = useStore(); const [form, setForm] = useState(null)
   const ch = s.categories.find(c => c.system_key === 'charity')
-  const all = s.txs.filter(t => t.kind === 'expense' && ch && t.category_id === ch.id)
+  const all = s.txs.filter(t => t.kind === 'expense' && ch && t.category_id === ch.id && (t.currency || 'TRY') === s.base)
   const m = monthRange(0), y = String(new Date().getFullYear())
   const sum = l => l.reduce((a, t) => a + Number(t.amount), 0)
   const mt = sum(all.filter(t => t.occurred_on >= m.from && t.occurred_on <= m.to)), yt = sum(all.filter(t => t.occurred_on.startsWith(y)))
   const due = new Set(charityDue(s.charity, s.txs, s.categories).map(p => p.id))
-  const give = amount => s.openTx('expense', { amount: amount || '', description: 'صدقة', category_id: ch?.id, owner: s.me.role, beneficiary: 'shared' })
+  const give = amount => s.openTx('expense', { amount: amount || '', description: 'صدقة', category_id: ch?.id, person_id: s.person })
   return (
     <div className="stack">
       <div className="page-h"><h2>الصدقات والتبرعات</h2><button className="btn btn-gold" onClick={() => give()}>🤲 تسجيل صدقة</button></div>

@@ -1,13 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
-import { computeAll, buildAlerts } from './finance'
+import { computeAll, buildAlerts, latestRates, rateTimes } from './finance'
 
 const Ctx = createContext(null)
 export const useStore = () => useContext(Ctx)
 
 const TABLES = {
-  members: 'members', accounts: 'accounts', categories: 'categories', transactions: 'transactions',
-  debts: 'debts', gold: 'gold_holdings', goldPrices: 'gold_prices', recurring: 'recurring_items', charity: 'charity_plans',
+  members: 'members', people: 'people', accounts: 'accounts', categories: 'categories', transactions: 'transactions',
+  debts: 'debts', gold: 'gold_holdings', rateHistory: 'rate_history', recurring: 'recurring_items', charity: 'charity_plans',
 }
 const SOFT = ['transactions', 'debts', 'gold']
 const PAGE = 1000
@@ -19,6 +19,8 @@ export async function fetchAll(table, soft = false) {
     if (soft) q = q.is('deleted_at', null)
     if (table === 'transactions') q = q.order('occurred_on', { ascending: false }).order('created_at', { ascending: false })
     else if (table === 'categories') q = q.order('sort').order('name')
+    else if (table === 'rate_history') q = q.order('set_at', { ascending: false })
+    else if (table === 'people') q = q.order('sort').order('created_at')
     else if (table !== 'gold_prices') q = q.order('created_at')
     const { data, error } = await q
     if (error) throw error
@@ -38,16 +40,18 @@ export function StoreProvider({ session, children }) {
   const uid = session.user.id
   const [state, setState] = useState({
     loading: true, error: null, me: null, household: null,
-    members: [], accounts: [], categories: [], transactions: [], debts: [], gold: [], goldPrices: [], recurring: [], charity: [],
+    members: [], people: [], accounts: [], categories: [], transactions: [], debts: [], gold: [], rateHistory: [], recurring: [], charity: [],
   })
   const [pending, setPending] = useState(() => readQueue(uid))
   const [online, setOnline] = useState(navigator.onLine)
   const [dialog, setDialog] = useState(null)
   const [toastMsg, setToastMsg] = useState('')
-  const hid = useRef(null)
+  const [currentPerson, setCurrentPersonState] = useState(() => localStorage.getItem('ff_person') || '')
   const timers = useRef({})
+  const bootstrapped = useRef(false)
 
   const toast = useCallback(m => { setToastMsg(m); clearTimeout(timers.current.toast); timers.current.toast = setTimeout(() => setToastMsg(''), 3200) }, [])
+  const setCurrentPerson = id => { localStorage.setItem('ff_person', id || ''); setCurrentPersonState(id || '') }
 
   const refresh = useCallback(key => {
     clearTimeout(timers.current[key])
@@ -58,10 +62,18 @@ export function StoreProvider({ session, children }) {
 
   const loadAll = useCallback(async () => {
     try {
-      const { data: me, error } = await supabase.from('members').select('*').eq('user_id', uid).maybeSingle()
+      let { data: me, error } = await supabase.from('members').select('*').eq('user_id', uid).maybeSingle()
       if (error) throw error
-      if (!me) { setState(s => ({ ...s, loading: false, me: null })); return }
-      hid.current = me.household_id
+      if (!me && !bootstrapped.current) {
+        // أول دخول للحساب المشترك: تُنشأ مساحة العائلة تلقائياً (لا شاشة إعداد ولا دعوات)
+        bootstrapped.current = true
+        const r = await supabase.rpc('create_household', { p_name: 'عائلتنا', p_display: 'الحساب المشترك', p_role: 'husband' })
+        if (r.error) throw r.error
+        const again = await supabase.from('members').select('*').eq('user_id', uid).maybeSingle()
+        if (again.error) throw again.error
+        me = again.data
+      }
+      if (!me) throw new Error('تعذّر إنشاء مساحة العائلة')
       const keys = Object.keys(TABLES)
       const [hh, ...rows] = await Promise.all([supabase.from('households').select('*').single(), ...keys.map(fetchKey)])
       const next = {}; keys.forEach((k, i) => { next[k] = rows[i] })
@@ -109,7 +121,7 @@ export function StoreProvider({ session, children }) {
   useEffect(() => {
     const on = () => { setOnline(true); flush(); loadAll() }
     const off = () => setOnline(false)
-    const vis = () => { if (document.visibilityState === 'visible' && navigator.onLine) { flush(); Object.keys(TABLES).forEach(refresh) } }
+    const vis = () => { if (document.visibilityState === 'visible' && navigator.onLine) { supabase.auth.getSession(); flush(); Object.keys(TABLES).forEach(refresh) } }
     window.addEventListener('online', on); window.addEventListener('offline', off); document.addEventListener('visibilitychange', vis)
     flush()
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); document.removeEventListener('visibilitychange', vis) }
@@ -118,6 +130,7 @@ export function StoreProvider({ session, children }) {
   const discardFailed = () => { const q = readQueue(uid).filter(i => !i.error); writeQueue(uid, q); setPending(q) }
 
   // ----- العمليات المالية -----
+  // row.client_id يُولَّد مرة واحدة لكل نموذج، فإعادة الإرسال أو الضغط المتكرر لا تُنشئ نسخة ثانية
   const saveTx = useCallback(async (row, editId) => {
     if (editId) {
       const { error } = await supabase.from('transactions').update(row).eq('id', editId)
@@ -130,14 +143,14 @@ export function StoreProvider({ session, children }) {
       if (error) throw error
     } catch (e) {
       if (isNetErr(e)) {
-        const q = [...readQueue(uid), { row: { ...full, household_id: hid.current, created_by: uid }, at: Date.now() }]
+        const q = [...readQueue(uid).filter(i => i.row.client_id !== full.client_id), { row: { ...full, household_id: state.me?.household_id, created_by: uid }, at: Date.now() }]
         writeQueue(uid, q); setPending(q)
         return { queued: true }
       }
       throw e
     }
     refresh('transactions'); return {}
-  }, [uid, refresh])
+  }, [uid, refresh, state.me?.household_id])
 
   const removeTx = useCallback(async t => {
     if (t._pending) { const q = readQueue(uid).filter(i => i.row.client_id !== t.client_id); writeQueue(uid, q); setPending(q); return }
@@ -145,6 +158,27 @@ export function StoreProvider({ session, children }) {
     if (error) throw error
     refresh('transactions')
   }, [uid, refresh])
+
+  // دين + قرضه المرتبط في عملية واحدة ذرّية على الخادم
+  const createDebt = useCallback(async a => {
+    const { data, error } = await supabase.rpc('create_debt', {
+      p_client_id: a.client_id, p_direction: a.direction, p_person: a.person, p_unit: a.unit, p_karat: a.karat ?? null, p_principal: a.principal,
+      p_date: a.date, p_due: a.due || null, p_notes: a.notes || null, p_ref_price: a.ref_price ?? null,
+      p_account: a.account || null, p_cash: a.cash ?? null, p_fx_price: a.fx_price ?? null, p_person_id: a.person_id || null,
+    })
+    if (error) throw error
+    refresh('debts'); refresh('transactions'); return data
+  }, [refresh])
+  const cancelDebt = useCallback(async id => {
+    const { error } = await supabase.rpc('cancel_debt', { p_debt: id })
+    if (error) throw error
+    refresh('debts'); refresh('transactions')
+  }, [refresh])
+  const setRate = useCallback(async (code, rate, note) => {
+    const { error } = await supabase.from('rate_history').insert({ code, rate, note: note || null })
+    if (error) throw error
+    refresh('rateHistory')
+  }, [refresh])
 
   const db = useMemo(() => ({
     async insert(table, row, key) { const { data, error } = await supabase.from(table).insert(row).select().single(); if (error) throw error; key && refresh(key); return data },
@@ -155,8 +189,11 @@ export function StoreProvider({ session, children }) {
   }), [refresh])
 
   // ----- القيم المشتقة -----
-  const me = useMemo(() => state.members.find(m => m.user_id === uid) || state.me, [state.members, state.me, uid])
   const base = state.household?.currency || 'TRY'
+  const activePeople = useMemo(() => state.people.filter(p => p.is_active), [state.people])
+  const person = useMemo(() => activePeople.find(p => p.id === currentPerson)?.id || activePeople[0]?.id || '', [activePeople, currentPerson])
+  const rates = useMemo(() => latestRates(state.rateHistory), [state.rateHistory])
+  const ratesAt = useMemo(() => rateTimes(state.rateHistory), [state.rateHistory])
 
   const txs = useMemo(() => {
     const have = new Set(state.transactions.map(t => t.client_id).filter(Boolean))
@@ -164,25 +201,21 @@ export function StoreProvider({ session, children }) {
     return [...pend, ...state.transactions].sort((a, b) => (a.occurred_on < b.occurred_on ? 1 : a.occurred_on > b.occurred_on ? -1 : (a.created_at < b.created_at ? 1 : -1)))
   }, [state.transactions, pending])
 
-  const calc = useMemo(() => computeAll({ ...state, transactions: txs }, base), [state, txs, base])
+  const calc = useMemo(() => computeAll({ accounts: state.accounts, transactions: txs, debts: state.debts }, rates), [state.accounts, txs, state.debts, rates])
   const visibleAccounts = useMemo(() => state.accounts.filter(a => !a.is_hidden), [state.accounts])
 
-  const nameOf = useCallback(owner => {
-    if (owner === 'shared' || !owner) return 'مشترك'
-    return state.members.find(m => m.role === owner)?.display_name || (owner === 'husband' ? 'الزوج' : 'الزوجة')
-  }, [state.members])
-  const userName = useCallback(id => state.members.find(m => m.user_id === id)?.display_name || '—', [state.members])
-  const accName = useCallback(id => state.accounts.find(a => a.id === id)?.name || '—', [state.accounts])
+  const personName = useCallback(id => id ? (state.people.find(p => p.id === id)?.name || '—') : 'غير محدد', [state.people])
+  const accName = useCallback(id => id ? (state.accounts.find(a => a.id === id)?.name || '—') : 'تسوية عينية', [state.accounts])
   const catOf = useCallback(id => state.categories.find(c => c.id === id), [state.categories])
 
   const alerts = useMemo(() => buildAlerts({
-    recurring: state.recurring, charity: state.charity, txs, categories: state.categories, calc, accounts: state.accounts,
+    recurring: state.recurring, charity: state.charity, txs, categories: state.categories, calc, accounts: state.accounts, debts: state.debts,
     pending: pending.filter(p => !p.error).length,
-  }), [state.recurring, state.charity, txs, state.categories, calc, state.accounts, pending])
+  }), [state.recurring, state.charity, txs, state.categories, calc, state.accounts, state.debts, pending])
 
   const value = {
-    ...state, me, uid, base, txs, calc, alerts, online, pending, visibleAccounts,
-    nameOf, userName, accName, catOf, toast, refresh, loadAll, flush, discardFailed, saveTx, removeTx, db,
+    ...state, uid, base, txs, calc, alerts, online, pending, visibleAccounts, activePeople, person, setCurrentPerson, rates, ratesAt,
+    personName, accName, catOf, toast, refresh, loadAll, flush, discardFailed, saveTx, removeTx, createDebt, cancelDebt, setRate, db,
     dialog, openTx: (kind, initial, onSaved) => setDialog({ kind, initial, onSaved }), closeDialog: () => setDialog(null),
   }
   return (

@@ -5,7 +5,7 @@ import { Money, Card, Modal, Field, Err, Empty } from '../components/ui'
 
 function Form({ item, onClose }) {
   const s = useStore()
-  const [f, setF] = useState({ name: item?.name || '', amount: item?.amount ?? '', frequency: item?.frequency || 'monthly', custom_days: item?.custom_days || 30, next_due: item?.next_due || todayStr(), account_id: item?.account_id || s.visibleAccounts[0]?.id || '', category_id: item?.category_id || '', owner: item?.owner || 'shared', remind: item?.remind ?? true, is_active: item?.is_active ?? true })
+  const [f, setF] = useState({ name: item?.name || '', amount: item?.amount ?? '', frequency: item?.frequency || 'monthly', custom_days: item?.custom_days || 30, next_due: item?.next_due || todayStr(), account_id: item?.account_id || s.visibleAccounts[0]?.id || '', category_id: item?.category_id || '', remind: item?.remind ?? true, is_active: item?.is_active ?? true })
   const [err, setErr] = useState('')
   const set = (k, v) => setF(p => ({ ...p, [k]: v }))
   async function submit(e) {
@@ -30,10 +30,7 @@ function Form({ item, onClose }) {
           <Field label="تاريخ الاستحقاق القادم"><input type="date" value={f.next_due} onChange={e => set('next_due', e.target.value)} /></Field>
           <Field label="يُدفع من حساب"><select value={f.account_id} onChange={e => set('account_id', e.target.value)}><option value="">—</option>{s.visibleAccounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
         </div>
-        <div className="grid2">
-          <Field label="المسؤول عن الدفع"><select value={f.owner} onChange={e => set('owner', e.target.value)}><option value="husband">{s.nameOf('husband')}</option><option value="wife">{s.nameOf('wife')}</option><option value="shared">مشترك</option></select></Field>
-          <Field label="التصنيف"><select value={f.category_id} onChange={e => set('category_id', e.target.value)}><option value="">—</option>{s.categories.filter(c => c.kind === 'expense').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-        </div>
+        <Field label="التصنيف"><select value={f.category_id} onChange={e => set('category_id', e.target.value)}><option value="">—</option>{s.categories.filter(c => c.kind === 'expense').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
         <label className="check"><input type="checkbox" checked={f.remind} onChange={e => set('remind', e.target.checked)} /> تذكير في الصفحة الرئيسية</label>
         <p className="muted small">لا يُسجَّل أي مصروف تلقائياً: تضغط «تأكيد الدفع» عند الدفع فعلاً.</p>
         <Err text={err} /><div className="row-end"><button className="btn btn-green">حفظ</button></div>
@@ -46,7 +43,7 @@ export default function Recurring() {
   const s = useStore(); const [form, setForm] = useState(null)
   const items = [...s.recurring].sort((a, b) => a.next_due.localeCompare(b.next_due))
   function pay(r) {
-    s.openTx('expense', { amount: r.amount, description: r.name, account_id: r.account_id, category_id: r.category_id, owner: r.owner, beneficiary: 'shared', recurring_id: r.id }, async () => {
+    s.openTx('expense', { amount: r.amount, description: r.name, account_id: r.account_id, category_id: r.category_id, person_id: s.person, recurring_id: r.id }, async () => {
       try { await s.db.update('recurring_items', r.id, { next_due: addFreq(r.next_due, r.frequency, r.custom_days), last_paid_on: todayStr() }, 'recurring') } catch (e) { s.toast(e.message) }
     })
   }
@@ -61,8 +58,8 @@ export default function Recurring() {
           return (
             <Card key={r.id} className={r.is_active ? '' : 'dim'}>
               <div className="acc-top"><b>{r.name}</b><small className={d < 0 ? 'neg' : d <= 3 ? 'warn-t' : 'muted'}>{d < 0 ? `متأخر ${-d} يوم` : d === 0 ? 'اليوم' : `بعد ${d} يوم`}</small></div>
-              <Money v={r.amount} className="acc-bal" />
-              <small className="muted">{FREQ[r.frequency]} · الاستحقاق {r.next_due} · {s.nameOf(r.owner)}{r.account_id ? ' · ' + s.accName(r.account_id) : ''}</small>
+              <Money v={r.amount} cur={s.accounts.find(a => a.id === r.account_id)?.currency} className="acc-bal" />
+              <small className="muted">{FREQ[r.frequency]} · الاستحقاق {r.next_due}{r.account_id ? ' · ' + s.accName(r.account_id) : ''}</small>
               {r.last_paid_on && <small className="muted">آخر دفعة: {r.last_paid_on}</small>}
               <div className="btn-row small">
                 {r.is_active && <button className="btn btn-red small" onClick={() => pay(r)}>تأكيد الدفع</button>}
